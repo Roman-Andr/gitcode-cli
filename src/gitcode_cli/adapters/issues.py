@@ -148,6 +148,17 @@ def _resolve_milestone_number(items: list[Any], milestone: str | None) -> int | 
     raise click.ClickException(f"could not resolve milestone: '{value}' not found")
 
 
+def _in_repo(items: Any, owner: str, repo: str) -> list[dict]:
+    expected = f"{owner}/{repo}".lower()
+    result = []
+    for item in _as_list(items):
+        repository = item.get("repository") if isinstance(item, dict) else None
+        full_name = repository.get("full_name") if isinstance(repository, dict) else None
+        if isinstance(full_name, str) and full_name.lower() == expected:
+            result.append(item)
+    return result
+
+
 class IssueAdapter:
     def __init__(self, service: IssueService, user_service: UserService | None = None):
         self.service = service
@@ -455,8 +466,9 @@ class IssueAdapter:
         current_login = _extract_login(self.user_service.current())
         if not current_login:
             raise click.ClickException("failed to resolve current user: current user has no login")
-        assigned = self.service.list_user_issues(filter="assigned", state="open") or []
-        created = self.service.list_user_issues(filter="created", state="open") or []
+        # /user/issues spans every repository the user touches; keep only this one, like gh.
+        assigned = _in_repo(self.service.list_user_issues(filter="assigned", state="open"), owner, repo)
+        created = _in_repo(self.service.list_user_issues(filter="created", state="open"), owner, repo)
         mentioned = self.service.list(owner, repo, state="open", mention=current_login) or []
         return AdapterActionResult(
             item={"assigned": assigned, "mentioned": mentioned, "createdBy": created},

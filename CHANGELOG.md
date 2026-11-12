@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-q/--jq` 输出与 gh 对齐：每个结果单独一行，字符串原样输出、`null` 输出空行、对象/数组为紧凑 JSON，空结果不再输出 `[]`；`--json` 字段投影在 jq 之前应用；jq CLI 回退不再把单个数组结果拆成多个结果。
+- `issue status`：“分配给你/你创建的” 仅保留当前仓库的 issue（此前 `/user/issues` 会混入其他仓库）；`--json` 按 gh 语义在每个分组内投影 issue 字段，而不是返回全 `null` 对象。
+- `pr view --json`：`files`、`additions`、`deletions`、`changedFiles`、`commits` 从 PR 子资源按需获取；新增 `isDraft`；`comments` 增加 gh 的 `author`/`createdAt`/`updatedAt`（保留 `discussion_id` 等 GitCode 字段）。
+- `issue view --json comments` 无需 `-c` 也会获取评论，并使用与 `pr view` 相同的评论字段。
+- 未合并 PR 的 `mergedAt` 输出 `null` 而非空字符串。
 - PR 文件变更集合改为按官方契约单次读取，避免 `pr diff --name-only` 与审计在返回 100 个或更多文件时误判为重复分页而失败。
 
 ## [0.1.7] - 2026-10-29

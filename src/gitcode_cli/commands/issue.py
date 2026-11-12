@@ -5,9 +5,9 @@ import click
 from ..adapters import IssueAdapter
 from ..adapters.capabilities import capability_message, unsupported
 from ..cli_compat import get_body_from_options
-from ..formatters import format_issue_detail, format_issue_list, output_result
+from ..formatters import dump_json, format_issue_detail, format_issue_list, output_result, project_fields
 from ..helptext import GCSectionGroup, set_gc_help
-from ..json_projection import project_issue
+from ..json_projection import project_comment, project_issue
 from ..repo import resolve_repo
 from ..services import IssueService, UserService
 from ..utils import (
@@ -299,8 +299,9 @@ def issue_view(
     service = IssueService(app.client())
     item = service.get(owner, repo, number)
     output_item = _normalize_issue_item(item) if item and (json_fields or jq_query or template) else item
-    if comments:
-        comment_items = service.list_comments(owner, repo, number)
+    wants_comments = json_fields is not None and "comments" in {f.strip() for f in json_fields.split(",")}
+    if comments or wants_comments:
+        comment_items = [project_comment(comment) for comment in service.list_comments(owner, repo, number) or []]
         data = dict(output_item) if output_item else {}
         data["comments"] = comment_items
 
@@ -635,7 +636,14 @@ def issue_status(
     result = adapter.status(owner, repo)
     data = result.item or {"assigned": [], "mentioned": [], "createdBy": []}
     if json_fields or jq_query or template:
-        output_result(data, json_fields, jq_query, template, default_formatter=_echo_issue_status)
+        # gh projects --json fields inside each section, not on the section map itself.
+        data = {section: [project_issue(item) for item in items] for section, items in data.items()}
+        if json_fields:
+            data = {section: project_fields(items, json_fields) for section, items in data.items()}
+            if not jq_query and not template:
+                safe_echo(dump_json(data))
+                return
+        output_result(data, None, jq_query, template, default_formatter=_echo_issue_status)
         return
     safe_echo(f"Relevant issues in {owner}/{repo}")
     safe_echo("")

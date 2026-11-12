@@ -236,7 +236,7 @@ class TestRepoView:
         result = runner.invoke(main, ["repo", "view", "-q", ".nameWithOwner"])
 
         assert result.exit_code == 0
-        assert result.output.strip() == '"owner/repo"'
+        assert result.output == "owner/repo\n"
 
     def test_view_template(self, runner, mock_client, mock_repo, repo_detail):
         mock_client.get.return_value = repo_detail

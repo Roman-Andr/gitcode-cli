@@ -569,9 +569,15 @@ class TestIssueAdapter:
 
     def test_status_returns_grouped_user_context(self, adapter, service, user_service):
         user_service.current.return_value = {"login": "alice"}
+        here = {"full_name": "Owner/Repo"}
+        elsewhere = {"full_name": "owner/other"}
         service.list_user_issues.side_effect = [
-            [{"number": "1", "state": "open", "title": "Assigned"}],
-            [{"number": "2", "state": "open", "title": "Created"}],
+            [{"number": "1", "state": "open", "title": "Assigned", "repository": here}],
+            [
+                {"number": "2", "state": "open", "title": "Created", "repository": here},
+                {"number": "9", "state": "open", "title": "Other repo", "repository": elsewhere},
+                {"number": "8", "state": "open", "title": "No repository"},
+            ],
         ]
         service.list.return_value = [{"number": "3", "state": "open", "title": "Mentioned"}]
 
@@ -583,9 +589,9 @@ class TestIssueAdapter:
             "GitCode results; mentioned issues use repository mention filtering."
         )
         assert result.item == {
-            "assigned": [{"number": "1", "state": "open", "title": "Assigned"}],
+            "assigned": [{"number": "1", "state": "open", "title": "Assigned", "repository": here}],
             "mentioned": [{"number": "3", "state": "open", "title": "Mentioned"}],
-            "createdBy": [{"number": "2", "state": "open", "title": "Created"}],
+            "createdBy": [{"number": "2", "state": "open", "title": "Created", "repository": here}],
         }
         assert service.list_user_issues.call_args_list == [
             call(filter="assigned", state="open"),

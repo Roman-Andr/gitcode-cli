@@ -366,6 +366,59 @@ class TestPrList:
             call("/repos/owner/repo/pulls/42/issues", params={"page": 1, "per_page": 100}),
         ]
 
+    def test_pr_view_json_fills_change_fields_from_sub_resources(self, runner, mock_client, mock_repo):
+        mock_client.get.side_effect = [
+            {"number": 42, "title": "T", "state": "open", "draft": True},
+            [
+                {"filename": "a.py", "additions": 3, "deletions": 1, "patch": {"new_file": True}},
+                {"filename": "b.py", "additions": 2, "deletions": 0, "patch": {"deleted_file": False}},
+            ],
+            [
+                {
+                    "sha": "abc",
+                    "commit": {
+                        "author": {"login": "al", "name": "Al", "email": "al@x", "date": "2026-01-01T00:00:00Z"},
+                        "committer": {"name": "Al"},
+                        "message": "Headline\n\nBody text\n",
+                    },
+                }
+            ],
+        ]
+        result = runner.invoke(
+            main, ["pr", "view", "42", "--json", "files,additions,deletions,changedFiles,commits,isDraft"]
+        )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == {
+            "files": [
+                {"path": "a.py", "additions": 3, "deletions": 1, "changeType": "ADDED"},
+                {"path": "b.py", "additions": 2, "deletions": 0, "changeType": "MODIFIED"},
+            ],
+            "additions": 5,
+            "deletions": 1,
+            "changedFiles": 2,
+            "commits": [
+                {
+                    "oid": "abc",
+                    "messageHeadline": "Headline",
+                    "messageBody": "Body text",
+                    "authoredDate": "2026-01-01T00:00:00Z",
+                    "committedDate": None,
+                    "authors": [{"login": "al", "name": "Al", "email": "al@x"}],
+                }
+            ],
+            "isDraft": True,
+        }
+        assert mock_client.get.call_args_list[1:] == [
+            call("/repos/owner/repo/pulls/42/files"),
+            call("/repos/owner/repo/pulls/42/commits", params={"page": 1, "per_page": 100}),
+        ]
+
+    def test_pr_view_json_skips_sub_resources_when_not_requested(self, runner, mock_client, mock_repo):
+        mock_client.get.return_value = {"number": 42, "title": "T", "state": "open"}
+        result = runner.invoke(main, ["pr", "view", "42", "--json", "number,title"])
+        assert result.exit_code == 0
+        assert mock_client.get.call_count == 1
+
     def test_pr_view_json_normalizes_advertised_fields_and_fetches_comments(self, runner, mock_client, mock_repo):
         mock_client.get.side_effect = [
             {
@@ -400,7 +453,16 @@ class TestPrList:
             "baseRefName": "main",
             "baseRefOid": "aaa111base",
             "body": "PR body",
-            "comments": [{"id": 9, "body": "Looks good", "user": {"login": "carol"}}],
+            "comments": [
+                {
+                    "id": 9,
+                    "body": "Looks good",
+                    "user": {"login": "carol"},
+                    "author": {"id": None, "is_bot": False, "login": "carol", "name": "carol"},
+                    "createdAt": None,
+                    "updatedAt": None,
+                }
+            ],
             "createdAt": "2026-08-01T10:00:00+08:00",
             "headRefName": "feature",
             "headRefOid": "bbb222head",

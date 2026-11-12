@@ -294,7 +294,19 @@ class TestIssueView:
         mock_client.get.return_value = {"number": "42", "title": "Test", "user": {"login": "alice"}}
         result = runner.invoke(main, ["issue", "view", "42", "--jq", ".author.login"])
         assert result.exit_code == 0
-        assert json.loads(result.output) == "alice"
+        assert result.output == "alice\n"
+
+    def test_json_comments_fetches_comments_without_flag(self, runner, mock_client, mock_repo):
+        mock_client.get.side_effect = [
+            {"number": "42", "title": "Test", "comments": 1},
+            [{"id": 1, "body": "Hi", "user": {"login": "bob"}, "created_at": "2026-01-01T00:00:00Z"}],
+        ]
+        result = runner.invoke(main, ["issue", "view", "42", "--json", "comments"])
+        assert result.exit_code == 0
+        comment = json.loads(result.output)["comments"][0]
+        assert comment["author"]["login"] == "bob"
+        assert comment["createdAt"] == "2026-01-01T00:00:00Z"
+        assert comment["body"] == "Hi"
 
     def test_comments_json_includes_comments(self, runner, mock_client, mock_repo):
         mock_client.get.side_effect = [
@@ -1019,9 +1031,10 @@ class TestIssueStatus:
                     "title": "Assigned",
                     "labels": [{"name": "bug"}],
                     "created_at": "2026-05-10T14:40:59Z",
+                    "repository": {"full_name": "owner/repo"},
                 }
             ],
-            [],
+            [{"number": "7", "state": "open", "title": "Elsewhere", "repository": {"full_name": "owner/other"}}],
             [],
         ]
         result = runner.invoke(main, ["issue", "status"])
@@ -1030,6 +1043,7 @@ class TestIssueStatus:
         assert "GitCode-limited approximation" in result.output
         assert "Issues assigned to you" in result.output
         assert "#1  OPEN  Assigned  bug  2026-05-10T14:40:59Z" in result.output
+        assert "Elsewhere" not in result.output
         assert mock_client.get.call_args_list == [
             call("/user"),
             call("/user/issues", params={"filter": "assigned", "state": "open"}),
@@ -1037,34 +1051,37 @@ class TestIssueStatus:
             call("/repos/owner/repo/issues", params={"state": "open", "mention": "alice"}),
         ]
 
-    def test_json_outputs_grouped_status(self, runner, mock_client, mock_repo):
+    def test_json_projects_issue_fields_within_each_section(self, runner, mock_client, mock_repo):
+        here = {"full_name": "owner/repo"}
         mock_client.get.side_effect = [
             {"login": "alice"},
-            [{"number": "1", "state": "open", "title": "Assigned"}],
-            [{"number": "2", "state": "open", "title": "Created"}],
+            [{"number": "1", "state": "open", "title": "Assigned", "repository": here}],
+            [{"number": "2", "state": "open", "title": "Created", "repository": here}],
             [{"number": "3", "state": "open", "title": "Mentioned"}],
         ]
-        result = runner.invoke(main, ["issue", "status", "--json", "assigned,createdBy"])
+        result = runner.invoke(main, ["issue", "status", "--json", "number,title,state"])
         assert result.exit_code == 0
-        assert '"assigned"' in result.output
-        assert '"createdBy"' in result.output
-        assert '"mentioned"' not in result.output
+        assert json.loads(result.output) == {
+            "assigned": [{"number": 1, "title": "Assigned", "state": "OPEN"}],
+            "mentioned": [{"number": 3, "title": "Mentioned", "state": "OPEN"}],
+            "createdBy": [{"number": 2, "title": "Created", "state": "OPEN"}],
+        }
 
     def test_jq_outputs_grouped_status(self, runner, mock_client, mock_repo):
         mock_client.get.side_effect = [
             {"login": "alice"},
-            [{"number": "1", "state": "open", "title": "Assigned"}],
+            [{"number": "1", "state": "open", "title": "Assigned", "repository": {"full_name": "owner/repo"}}],
             [],
             [],
         ]
-        result = runner.invoke(main, ["issue", "status", "--jq", ".assigned[].title"])
+        result = runner.invoke(main, ["issue", "status", "--json", "title", "--jq", ".assigned[]"])
         assert result.exit_code == 0
-        assert result.output == '"Assigned"\n'
+        assert result.output == '{"title":"Assigned"}\n'
 
     def test_template_outputs_grouped_status(self, runner, mock_client, mock_repo):
         mock_client.get.side_effect = [
             {"login": "alice"},
-            [{"number": "1", "state": "open", "title": "Assigned"}],
+            [{"number": "1", "state": "open", "title": "Assigned", "repository": {"full_name": "owner/repo"}}],
             [],
             [],
         ]

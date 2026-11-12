@@ -18,7 +18,7 @@ from ..cli_compat import (
 from ..errors import APIError, GCError
 from ..formatters import format_pr_audit_list, format_pr_detail, format_pr_list, output_result
 from ..helptext import GCSectionGroup, set_gc_help
-from ..json_projection import project_pr
+from ..json_projection import project_comment, project_pr, project_pr_commit, project_pr_file
 from ..pr_git import checkout_head, delete_head
 from ..repo import resolve_repo
 from ..services import IssueService, PullRequestService, UserService
@@ -103,6 +103,26 @@ def _normalize_pr_view_fields(item: dict) -> dict:
 
 def _json_field_requested(json_fields: str | None, field: str) -> bool:
     return json_fields is not None and field in {value.strip() for value in json_fields.split(",")}
+
+
+_PR_FILE_FIELDS = ("files", "additions", "deletions", "changedFiles")
+
+
+def _add_pr_change_fields(
+    item: dict, service: PullRequestService, owner: str, repo: str, number: int, json_fields: str
+) -> dict:
+    """Fill gh fields that GitCode only serves from the files/commits sub-resources."""
+    result = dict(item)
+    if any(_json_field_requested(json_fields, field) for field in _PR_FILE_FIELDS):
+        files = [project_pr_file(f) for f in service.list_files(owner, repo, number) or [] if isinstance(f, dict)]
+        result["files"] = files
+        result["additions"] = sum(f["additions"] for f in files)
+        result["deletions"] = sum(f["deletions"] for f in files)
+        result["changedFiles"] = len(files)
+    if _json_field_requested(json_fields, "commits"):
+        commits = service.list_commits(owner, repo, number) or []
+        result["commits"] = [project_pr_commit(c) for c in commits if isinstance(c, dict)]
+    return result
 
 
 def _split_merged_range(value: str) -> tuple[str | None, str | None]:
@@ -725,8 +745,10 @@ def pr_view(
         output_item = dict(output_item or {})
         related_issues = service.list_issues(owner, repo, number) or []
         output_item["closingIssuesReferences"] = [_normalize_closing_issue(issue) for issue in related_issues]
+    if output_item is not None and json_fields:
+        output_item = _add_pr_change_fields(output_item, service, owner, repo, number, json_fields)
     if comments or _json_field_requested(json_fields, "comments"):
-        comment_items = service.list_comments(owner, repo, number) or []
+        comment_items = [project_comment(comment) for comment in service.list_comments(owner, repo, number) or []]
         data = dict(output_item) if output_item else {}
         data["comments"] = comment_items
 
