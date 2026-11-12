@@ -241,15 +241,29 @@ class TestOutputResult:
         output_result(data, json_fields=None, jq_query=".items[]", template=None, default_formatter=lambda x: None)
         captured = capsys.readouterr()
         mock_apply_jq.assert_called_once_with(data, ".items[]")
-        assert json.loads(captured.out) == [{"id": 1}, {"id": 2}]
+        assert captured.out == '{"id":1}\n{"id":2}\n'
 
-    def test_jq_query_unwraps_single_result(self, capsys, mocker):
-        mocker.patch("gitcode_cli.formatters.apply_jq", return_value=["T"])
+    def test_jq_query_prints_like_gh(self, capsys, mocker):
+        mocker.patch("gitcode_cli.formatters.apply_jq", return_value=["T", None, 3, [1, 2], True])
         output_result(
             [{"title": "T"}], json_fields=None, jq_query=".[0].title", template=None, default_formatter=lambda x: None
         )
-        captured = capsys.readouterr()
-        assert json.loads(captured.out) == "T"
+        assert capsys.readouterr().out == "T\n\n3\n[1,2]\ntrue\n"
+
+    def test_jq_query_empty_result_prints_nothing(self, capsys, mocker):
+        mocker.patch("gitcode_cli.formatters.apply_jq", return_value=[])
+        output_result([], json_fields=None, jq_query=".[]", template=None, default_formatter=lambda x: None)
+        assert capsys.readouterr().out == ""
+
+    def test_jq_query_applies_json_fields_first(self, capsys, mocker):
+        mock_apply_jq = mocker.patch("gitcode_cli.formatters.apply_jq", return_value=[])
+        output_result(
+            [{"id": 1, "title": "T"}], json_fields="id", jq_query=".", template=None, default_formatter=lambda x: None
+        )
+        mock_apply_jq.assert_called_once_with([{"id": 1}], ".")
+
+    def test_merged_at_empty_string_is_null(self):
+        assert json.loads(dump_json({"merged_at": ""}, fields=["mergedAt"])) == {"mergedAt": None}
 
 
 class TestApplyJq:
@@ -275,7 +289,7 @@ class TestApplyJq:
         mock_run.return_value = MagicMock(stdout='[{"id":1}]')
         mocker.patch("gitcode_cli.formatters.shutil.which", return_value="/usr/bin/jq")
         result = apply_jq({"id": 1}, ".id")
-        assert result == [{"id": 1}]
+        assert result == [[{"id": 1}]]  # one array result, not two results
         mock_run.assert_called_once_with(
             ["/usr/bin/jq", "-c", ".id"],
             input='{"id": 1}',

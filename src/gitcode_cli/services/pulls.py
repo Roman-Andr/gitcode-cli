@@ -49,6 +49,9 @@ class PullRequestService:
     def list_issues(self, owner: str, repo: str, number: int) -> Any | None:
         return self._paginate(f"/repos/{owner}/{repo}/pulls/{number}/issues")
 
+    def list_commits(self, owner: str, repo: str, number: int) -> Any | None:
+        return self._paginate(f"/repos/{owner}/{repo}/pulls/{number}/commits")
+
     def list_files(self, owner: str, repo: str, number: int) -> Any | None:
         # This endpoint returns one collection and has no documented pagination parameters.
         path = f"/repos/{owner}/{repo}/pulls/{number}/files"

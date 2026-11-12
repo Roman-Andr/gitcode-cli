@@ -21,7 +21,7 @@ def dump_json(data, fields: list[str] | None = None) -> str:
 
 def _field_value(item: dict, field: str):
     if field == "mergedAt":
-        return item.get("mergedAt") or item.get("merged_at")
+        return item.get("mergedAt") or item.get("merged_at") or None
     if "." in field:
         parts = field.split(".")
         value = item
@@ -39,6 +39,14 @@ def _filter_fields(item: dict, fields: list[str]) -> dict:
     for field in fields:
         result[field] = _field_value(item, field)
     return result
+
+
+def project_fields(data, json_fields: str):
+    """Apply a comma-separated --json field list to one item or a list of items."""
+    fields = [f.strip() for f in json_fields.split(",")]
+    if isinstance(data, list):
+        return [_filter_fields(item, fields) for item in data]
+    return _filter_fields(data, fields)
 
 
 def _login_from(item: dict, *keys: str) -> str:
@@ -202,12 +210,17 @@ def format_repo_detail(item: dict) -> str:
 
 
 def _parse_jq_output(stdout: str):
-    output = stdout.strip()
-    if not output:
-        return []
-    if output[0] == "[":
-        return json.loads(output)
-    return [json.loads(line) for line in output.splitlines()]
+    # `jq -c` emits exactly one result per line; a single array result is still one line.
+    return [json.loads(line) for line in stdout.splitlines() if line.strip()]
+
+
+def _jq_result_line(value) -> str:
+    """Render one jq result the way gh does: raw strings, empty null, compact JSON otherwise."""
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return ""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def apply_jq(data, query: str):
@@ -252,18 +265,14 @@ def render_template(data, template: str) -> str:
 
 def output_result(data, json_fields: str | None, jq_query: str | None, template: str | None, default_formatter):
     if jq_query:
-        data = apply_jq(data, jq_query)
-        if len(data) == 1:
-            data = data[0]
-        safe_echo(dump_json(data))
+        if json_fields:
+            data = project_fields(data, json_fields)
+        for value in apply_jq(data, jq_query):
+            safe_echo(_jq_result_line(value))
         return
     if template:
         if json_fields:
-            fields = [f.strip() for f in json_fields.split(",")]
-            if isinstance(data, list):
-                data = [_filter_fields(item, fields) for item in data]
-            else:
-                data = _filter_fields(data, fields)
+            data = project_fields(data, json_fields)
         if isinstance(data, list) and "{{range .}}" not in template:
             for item in data:
                 safe_echo(render_template(item, template))

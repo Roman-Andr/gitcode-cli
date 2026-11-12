@@ -98,7 +98,63 @@ def project_pr(item: dict) -> dict:
         if type(draft) is int and draft in (0, 1):
             draft = bool(draft)
     result["draft"] = draft if type(draft) is bool else None
+    result["isDraft"] = result["draft"]
     return result
+
+
+def project_comment(item: Any) -> Any:
+    """Add gh comment keys while keeping GitCode extras such as discussion_id."""
+    if not isinstance(item, dict):
+        return item
+    result = dict(item)
+    result["author"] = _actor(item.get("author") or item.get("user"))
+    result["createdAt"] = _text(item.get("createdAt")) or _text(item.get("created_at"))
+    result["updatedAt"] = _text(item.get("updatedAt")) or _text(item.get("updated_at"))
+    return result
+
+
+def _change_type(patch: Any) -> str:
+    if isinstance(patch, dict):
+        if patch.get("new_file") is True:
+            return "ADDED"
+        if patch.get("deleted_file") is True:
+            return "DELETED"
+        if patch.get("renamed_file") is True:
+            return "RENAMED"
+    return "MODIFIED"
+
+
+def _count(value: Any) -> int:
+    return value if type(value) is int and value >= 0 else 0
+
+
+def project_pr_file(item: dict) -> dict:
+    patch = item.get("patch")
+    path = _text(item.get("filename")) or (_text(patch.get("new_path")) if isinstance(patch, dict) else None)
+    return {
+        "path": path,
+        "additions": _count(item.get("additions")),
+        "deletions": _count(item.get("deletions")),
+        "changeType": _change_type(patch),
+    }
+
+
+def project_pr_commit(item: dict) -> dict:
+    commit = item.get("commit") if isinstance(item.get("commit"), dict) else {}
+    author = commit.get("author") if isinstance(commit.get("author"), dict) else {}
+    committer = commit.get("committer") if isinstance(commit.get("committer"), dict) else {}
+    message = commit.get("message") if isinstance(commit.get("message"), str) else ""
+    headline, _, body = message.partition("\n")
+    return {
+        "oid": _text(item.get("sha")),
+        "messageHeadline": headline,
+        "messageBody": body.strip("\n"),
+        "authoredDate": _text(author.get("date")),
+        "committedDate": _text(committer.get("date")),
+        "authors": [{"login": author.get("login"), "name": author.get("name"), "email": author.get("email")}]
+        if author
+        else [],
+    }
 
 
 def _path(value: Any) -> str | None:
